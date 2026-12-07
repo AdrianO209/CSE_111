@@ -23,6 +23,24 @@ def close_connection(_conn, _dbFile):
         print(e)
 
 
+def get_existing_user_id(_conn, user_id: int) -> int | None:
+    rows = _conn.execute(
+        """
+        select user_id
+        from users
+        where user_id = ?;
+        """,
+        (user_id,),
+    ).fetchall()
+
+    if not rows:
+        print(f"User {user_id} no found!")
+        print()
+        return None
+
+    return user_id
+
+
 def view_user_holdings(conn):
     raw_id = input("Enter user ID: ").strip()
 
@@ -31,12 +49,16 @@ def view_user_holdings(conn):
         return
 
     user_id = int(raw_id)
+
+    if get_existing_user_id(conn, user_id) is None:
+        return
+
     rows = conn.execute(
         """
         SELECT portfolio_name, ticker, company_name, shares_owned, average_purchase_price, ROUND(shares_owned * average_purchase_price) AS position_cost
         FROM view_user_holdings
         WHERE user_id = ?
-        ORDER BY portfolio_name, ticker
+        ORDER BY portfolio_name, ticker;
         """,
         (user_id,),
     ).fetchall()
@@ -63,13 +85,15 @@ def print_menu():
     2. Execute a BUY order
     3. Update an order status
     4. Remove a ticker from a watchlist
+    5. Create a watchlist
     0. exit
+    Press ? to print this menu again
     """)
 
 
 def run_menu(conn):
+    print_menu()
     while True:
-        print_menu()
         choice = input("Select an option: ").strip()
 
         if choice == "1":
@@ -77,6 +101,9 @@ def run_menu(conn):
         elif choice == "0":
             print("Exiting StoqX.")
             break
+        elif choice == "?":
+            print()
+            print_menu()
 
 
 def main():
