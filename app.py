@@ -3,7 +3,7 @@ from sqlite3 import Error
 from typing import final
 
 
-def openConnection(_dbFile):
+def open_connection(_dbFile):
     conn = None
 
     try:
@@ -15,7 +15,7 @@ def openConnection(_dbFile):
     return conn
 
 
-def closeConnection(_conn, _dbFile):
+def close_connection(_conn, _dbFile):
     try:
         _conn.close()
         print(f"Successfully Closed Connection to {_dbFile}")
@@ -23,17 +23,74 @@ def closeConnection(_conn, _dbFile):
         print(e)
 
 
+def view_user_holdings(conn):
+    raw_id = input("Enter user ID: ").strip()
+
+    if not raw_id.isdigit():
+        print("Invalid user ID.")
+        return
+
+    user_id = int(raw_id)
+    rows = conn.execute(
+        """
+        SELECT portfolio_name, ticker, company_name, shares_owned, average_purchase_price, ROUND(shares_owned * average_purchase_price) AS position_cost
+        FROM view_user_holdings
+        WHERE user_id = ?
+        ORDER BY portfolio_name, ticker
+        """,
+        (user_id,),
+    ).fetchall()
+
+    if not rows:
+        print(f"No holdings found for user {user_id}.")
+        return
+
+    print()
+    total = 0.0
+
+    for portfolio_name, ticker, company_name, shares, avg_price, cost in rows:
+        total += float(cost)
+        print(
+            f"{portfolio_name} | {ticker} | {company_name} | {shares} @ ${avg_price:.2f} = ${cost:.2f}"
+        )
+    print(f"Total Invested Capital: ${total:.2f}")
+    print()
+
+
+def print_menu():
+    print("""=== StoqX Portfolio Manager ===
+    1. View user holdings & invested capital
+    2. Execute a BUY order
+    3. Update an order status
+    4. Remove a ticker from a watchlist
+    0. exit
+    """)
+
+
+def run_menu(conn):
+    while True:
+        print_menu()
+        choice = input("Select an option: ").strip()
+
+        if choice == "1":
+            view_user_holdings(conn)
+        elif choice == "0":
+            print("Exiting StoqX.")
+            break
+
+
 def main():
     db = "dbase.sqlite3"
 
-    conn = openConnection(db)
+    conn = open_connection(db)
 
-    if conn is not None:
-        try:
-            with conn:
-                pass
-        finally:
-            closeConnection(conn, db)
+    if conn is None:
+        return
+
+    try:
+        run_menu(conn)
+    finally:
+        close_connection(conn, db)
 
 
 if __name__ == "__main__":
