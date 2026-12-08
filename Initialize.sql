@@ -13,8 +13,8 @@ DROP VIEW IF EXISTS view_user_holdings;
 CREATE TABLE users (
     user_id INTEGER PRIMARY KEY,
     name VARCHAR(100) NOT NULL,
-    username TEXT NOT NULL UNIQUE,
-    password TEXT NOT NULL,
+    username TEXT NOT NULL UNIQUE,  --
+    password TEXT NOT NULL,         --
     cash_balance DECIMAL(12, 2) NOT NULL DEFAULT 0.0 CHECK (cash_balance >= 0.0)
 );
 
@@ -42,6 +42,7 @@ CREATE TABLE orders (
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     user_id INTEGER NOT NULL,
     ticker VARCHAR(10) NOT NULL,
+    portfolio_id INTEGER REFERENCES portfolios(portfolio_id), ON UPDATE CASCADE ON DELETE RESTRICT,    --
     FOREIGN KEY (user_id) REFERENCES users (
         user_id
     ) ON UPDATE CASCADE ON DELETE RESTRICT,

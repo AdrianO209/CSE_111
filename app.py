@@ -29,6 +29,19 @@ def prompt_non_empty(label: str, min_len: int = 1, max_len: int = 64) -> str | N
         return raw
 
 
+CANCEL_KEYS = {"0", "q", "b"}
+
+
+def prompt_value(label: str) -> str | None:
+    value = input(label).strip()
+
+    if value.lower() in CANCEL_KEYS:
+        print("Order cancelled.")
+        print()
+        return None
+    return value
+
+
 def login_user(conn: sqlite3.Connection) -> SessionContext | None:
     print("\n--- Demo Log In (or type 'cancel' to go back) ---")
     username = prompt_non_empty("Username: ", min_len=1, max_len=32)
@@ -213,11 +226,11 @@ def view_user_watchlist(session: SessionContext) -> None:
     try:
         rows = session.conn.execute(
             """
-        SELECT watchlists.list_name, watchlist_items.ticker, watchlist_items.date_added
-        FROM watchlists
-        JOIN watchlist_items ON watchlist_items.watchlist_id = watchlists.watchlist_id
-        WHERE watchlists.user_id = ?;
-        """,
+            SELECT watchlists.list_name, watchlist_items.ticker, watchlist_items.date_added
+            FROM watchlists
+            JOIN watchlist_items ON watchlist_items.watchlist_id = watchlists.watchlist_id
+            WHERE watchlists.user_id = ?;
+            """,
             (session.user_id,),
         ).fetchall()
 
@@ -230,6 +243,99 @@ def view_user_watchlist(session: SessionContext) -> None:
             print(f"{list_name} | {ticker} | Added: {date_added}")
         print()
 
+    except Error as e:
+        print(e)
+
+
+def execute_buy_order(session: SessionContext) -> None:
+    if not require_verified(session):
+        return
+
+    try:
+        portfolios = session.conn.execute(
+            """
+            SELECT portfolio_id, portfolio_name
+            FROM portfolios
+            WHERE user_id = ?
+            ORDER BY portfolio_id;
+            """,
+            (session.user_id,),
+        ).fetchall()
+
+        if not portfolios:
+            print("No portfolios found on your account.")
+
+        print("\nSelect a portfolio for this BUY order:")
+
+        for p in portfolios:
+            print(f"[{p['portfolio_id']}] {p['portfolio_name']}")
+
+        raw_portfolio = prompt_value("Portfolio ID (0/q/b to cancel): ")
+        if raw_portfolio is None:
+            return
+
+        if not raw_portfolio.isdigit():
+            print("Invalid portfolio ID.")
+            return
+
+        portfolio_id = int(raw_portfolio)
+        valid_ids = {int(p["portfolio_id"]) for p in portfolios}
+        if portfolio_id not in valid_ids:
+            print("Portfolio does not belong to your account.")
+
+        raw_ticker = prompt_value("Ticker (e.g., APPL) (0/q/b to cancel): ")
+        if raw_ticker is None:
+            return
+
+        ticker = raw_ticker.upper()
+        if not ticker:
+            print("Ticker is required.")
+            return
+
+        raw_qty = prompt_value("Quantity (0/q/b to cancel): ")
+        if raw_qty is None:
+            return
+
+        if not raw_qty.isdigit() or int(raw_qty) <= 0:
+            print("Quantity must be a positive whole number.")
+            return
+
+        quantity = int(raw_qty)
+
+        raw_price = prompt_value("Execution price (0/q/b to cancel): ")
+        if raw_price is None:
+            return
+
+        try:
+            price = float(raw_price)
+        except ValueError:
+            print("Price must be a valid number.")
+            return
+
+        if price < 0:
+            print("Price cannot be negative.")
+            return
+
+        with session.conn:
+            cursor = session.conn.execute(
+                """
+                INSERT INTO orders(order_type, quantity, price, status, user_id, ticker, portfolio_id)
+                VALUES ('BUY', ?, ?, 'PENDING', ?, ?, ?);
+                """,
+                (quantity, price, session.user_id, ticker, portfolio_id),
+            )
+
+            order_id = cursor.lastrowid
+            session.conn.execute(
+                """
+                UPDATE orders
+                SET status = 'EXECUTED'
+                WHERE order_id = ?;
+                """,
+                (order_id,),
+            )
+
+        print(f"Executed BUY order #{order_id}: {quantity} {ticker} @ ${price:.2f}.")
     except Error as e:
         print(e)
 
@@ -257,6 +363,8 @@ def run_menu(session: SessionContext) -> None:
             view_user_holdings(session)
         elif choice == "2":
             view_user_watchlist(session)
+        elif choice == "3":
+            execute_buy_order(session)
         elif choice == "0":
             print("Exiting StoqX.")
             break
