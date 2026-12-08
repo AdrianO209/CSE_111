@@ -20,6 +20,9 @@ SELECT watchlists.list_name, watchlist_items.ticker, watchlist_items.date_added
             WHERE watchlists.user_id = ?;
 
 
+
+
+
 CREATE TRIGGER IF NOT EXISTS trigger_orders_after_execute
 AFTER UPDATE OF STATUS ON ORDERS
 WHEN NEW.status = 'EXECUTED'
@@ -33,6 +36,11 @@ BEGIN
   average_purchase_price = ROUND((holdings.shares_owned * holdings.average_purchase_price) + (NEW.quantity * NEW.price) / (holdings.shares_owned + NEW.quantity), 2),
   shares_owned = holdings.shares_owned + NEW.quantity;
 END;
+
+
+
+
+
 
 CREATE TRIGGER IF NOT EXISTS trigger_orders_sell_update_holdings
 AFTER UPDATE OF status ON orders
@@ -50,4 +58,16 @@ BEGIN
   WHERE portfolio_id = NEW.portfolio_id
     AND ticker = NEW.ticker
     AND shares_owned <= 0;
+END;
+
+
+
+
+CREATE TRIGGER IF NOT EXISTS trigger_orders_insert_transaction
+AFTER UPDATE OF status ON orders
+WHEN NEW.status = 'EXECUTED'
+  AND OLD.status != 'EXECUTED'
+BEGIN
+  INSERT INTO transaction (quantity, price, cost_basis, order_id, ticker)
+  VALUES(NEW.quantity, NEW.price, NEW.quantity * NEW.price, NEW.order_id, NEW.ticker);
 END;
