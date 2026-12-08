@@ -454,6 +454,117 @@ def execute_sell_order(session: SessionContext) -> None:
         print(f"Databse error: {e}")
 
 
+ALLOWED_STAUSES = {"PENDINGS", "EXECUTED", "CANCELLED"}
+
+
+def update_order_status(session: SessionContext) -> None:
+    if not require_verified(session):
+        return
+
+    try:
+        orders = session.conn.execute(
+            """
+            SELECT order_id, order_type, ticker, quantity, price, status, portfolio_id, created_at
+            FROM orders
+            WHERE user_id = ?
+            ORDER BY order_id DESC;
+            """,
+            (session.user_id,),
+        ).fetchall()
+
+        if not orders:
+            print("No orders found for your account.")
+            return
+
+        print("\nYour orders:")
+        for o in orders:
+            print(
+                f"#{o['order_id']} | {o['order_type']} {o['quantity']} {o['ticker']} "
+                f"@ ${float(o['price']):.2f} | {o['status']} | {o['created_at']}"
+            )
+
+        raw_id = prompt_value("Order ID to update (0/q/b to cancel): ")
+        if raw_id is None:
+            return
+
+        if not raw_id.isdigit():
+            print("Invalid order ID.")
+            return
+
+        order_id = int(raw_id)
+
+        order = session.conn.execute(
+            """
+            SELECT order_id, order_type, ticker, quantity, price, status, portfolio_id
+            FROM orders
+            WHERE order_id = ? AND user_id = ?;
+            """,
+            (order_id, session.user_id),
+        ).fetchone()
+
+        if order is None:
+            print(f"Order #{order_id} was not found for your account.")
+            return
+
+        current_status = order["status"]
+        if current_status != "PENDING":
+            print(
+                f"Order #{order_id} is already {current_status} and cannot be updated."
+            )
+            return
+
+        raw_status = prompt_value(
+            f"Order #{order_id} is PENDING. Set to EXECUTED or CANCELLED (0/q/b to cancel): "
+        )
+
+        if raw_status is None:
+            return
+
+        new_status = raw_status.upper()
+
+        if new_status not in {"EXECUTED", "CANCELLED"}:
+            print("Invalid status. Enter EXECUTED or CANCELLED.")
+            return
+
+        if order["order_type"] == "SELL" and new_status == "EXECUTED":
+            holding = session.conn.execute(
+                """
+                SELECT shares_owned
+                FROM holdings
+                WHERE portfolio_id = ? AND ticker = ?;
+                """,
+                (order["portfolio_id"], order["ticker"]),
+            ).fetchone()
+
+            available = int(holding["shares_owned"]) if holding else 0
+            needed = int(order["quantity"])
+
+            if available < needed:
+                print(
+                    f"Cannot execute SELL order #{order_id}: only {available} shares of "
+                    f"{order['ticker']} available in portfolio #{order['portfolio_id']} (need {needed})."
+                )
+                return
+
+        with session.conn:
+            cursor = session.conn.execute(
+                """
+                UPDATE orders
+                SET status = ?
+                WHERE order_id = ? AND user_id = ? AND status = 'PENDING';
+                """,
+                (new_status, order_id, session.user_id),
+            )
+
+            if cursor.rowcount == 0:
+                print(f"Order #{order_id} was not updated.")
+            else:
+                print(f"Order #{order_id} updated from PENDING to {new_status}.")
+
+    except Error as e:
+        print(e)
+
+
 def print_menu(session: SessionContext) -> None:
     print(f"""=== StoqX Portfolio Manager ({session.username} | ID: {session.user_id}) ===
     1. View user holdings & invested capital
@@ -482,6 +593,8 @@ def run_menu(session: SessionContext) -> None:
             execute_buy_order(session)
         elif choice == "4":
             execute_sell_order(session)
+        elif choice == "5":
+            update_order_status(session)
         elif choice == "0":
             print("Exiting StoqX.")
             break

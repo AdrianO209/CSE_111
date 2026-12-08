@@ -42,7 +42,9 @@ CREATE TABLE orders (
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     user_id INTEGER NOT NULL,
     ticker VARCHAR(10) NOT NULL,
-    portfolio_id INTEGER REFERENCES portfolios(portfolio_id), ON UPDATE CASCADE ON DELETE RESTRICT,    --
+    portfolio_id INTEGER REFERENCES portfolios (
+        portfolio_id
+    ) ON UPDATE CASCADE ON DELETE RESTRICT,
     FOREIGN KEY (user_id) REFERENCES users (
         user_id
     ) ON UPDATE CASCADE ON DELETE RESTRICT,
