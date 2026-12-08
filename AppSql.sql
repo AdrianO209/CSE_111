@@ -30,6 +30,24 @@ BEGIN
   INSERT INTO holdings (portfolio_id, ticker, shares_owned, average_purchase_price)
   VALUES (NEW.portfolio_id, NEW.ticker, NEW.quantity, NEW.price)
   ON CONFLICT (portfolio_id, ticker) DO UPDATE SET
-  average_purchase_price = ROUND((holdings.shares_owned * holdings.average_purchase_price) + (NEW.quantity * NEW.price) / (holdins.shares_owned + NEW.quantity), 2),
+  average_purchase_price = ROUND((holdings.shares_owned * holdings.average_purchase_price) + (NEW.quantity * NEW.price) / (holdings.shares_owned + NEW.quantity), 2),
   shares_owned = holdings.shares_owned + NEW.quantity;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trigger_orders_sell_update_holdings
+AFTER UPDATE OF status ON orders
+WHEN NEW.status = 'EXECUTED'
+  AND OLD.status != 'EXECUTED'
+  AND NEW.order_type = 'SELL'
+  AND NEW.portfolio_id IS NOT NULL
+BEGIN
+  UPDATE holdings
+  SET shares_owned = shares_owned - NEW.quantity
+  WHERE portfolio_id = NEW.portfolio_id
+   AND ticker = NEW.ticker;
+
+  DELETE FROM holdings
+  WHERE portfolio_id = NEW.portfolio_id
+    AND ticker = NEW.ticker
+    AND shares_owned <= 0;
 END;

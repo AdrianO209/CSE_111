@@ -345,9 +345,10 @@ def print_menu(session: SessionContext) -> None:
     1. View user holdings & invested capital
     2. View user watchlist
     3. Execute a BUY order
-    4. Update an order status
-    5. Remove a ticker from a watchlist
-    6. Create a watchlist
+    4. Execute a SELL order
+    5. Update an order status
+    6. Remove a ticker from a watchlist
+    7. Create a watchlist
     0. exit
 
     Press ? to print this menu again
