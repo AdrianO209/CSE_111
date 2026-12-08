@@ -36,7 +36,7 @@ def prompt_value(label: str) -> str | None:
     value = input(label).strip()
 
     if value.lower() in CANCEL_KEYS:
-        print("Order cancelled.")
+        print("Cancelled.")
         print()
         return None
     return value
@@ -162,6 +162,7 @@ def open_connection(_dbFile: str) -> sqlite3.Connection | None:
     try:
         conn = sqlite3.connect(_dbFile)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON;")
         print(f"Successfully Connected to {_dbFile}")
     except Error as e:
         print(e)
@@ -191,7 +192,7 @@ def view_user_holdings(session: SessionContext) -> None:
     try:
         rows = session.conn.execute(
             """
-            SELECT portfolio_name, ticker, company_name, shares_owned, average_purchase_price, ROUND(shares_owned * average_purchase_price) AS position_cost
+            SELECT portfolio_name, ticker, company_name, shares_owned, average_purchase_price, ROUND(shares_owned * average_purchase_price, 2) AS position_cost
             FROM view_user_holdings
             WHERE user_id = ?
             ORDER BY portfolio_name, ticker;
@@ -228,8 +229,9 @@ def view_user_watchlist(session: SessionContext) -> None:
             """
             SELECT watchlists.list_name, watchlist_items.ticker, watchlist_items.date_added
             FROM watchlists
-            JOIN watchlist_items ON watchlist_items.watchlist_id = watchlists.watchlist_id
-            WHERE watchlists.user_id = ?;
+            LEFT JOIN watchlist_items ON watchlist_items.watchlist_id = watchlists.watchlist_id
+            WHERE watchlists.user_id = ?
+            ORDER BY watchlists.watchlist_id, watchlist_items.ticker;
             """,
             (session.user_id,),
         ).fetchall()
@@ -240,7 +242,10 @@ def view_user_watchlist(session: SessionContext) -> None:
 
         print()
         for list_name, ticker, date_added in rows:
-            print(f"{list_name} | {ticker} | Added: {date_added}")
+            if ticker is None:
+                print(f"{list_name} | (empty)")
+            else:
+                print(f"{list_name} | {ticker} | Added: {date_added}")
         print()
 
     except Error as e:
@@ -264,6 +269,7 @@ def execute_buy_order(session: SessionContext) -> None:
 
         if not portfolios:
             print("No portfolios found on your account.")
+            return
 
         print("\nSelect a portfolio for this BUY order:")
 
@@ -282,14 +288,23 @@ def execute_buy_order(session: SessionContext) -> None:
         valid_ids = {int(p["portfolio_id"]) for p in portfolios}
         if portfolio_id not in valid_ids:
             print("Portfolio does not belong to your account.")
+            return
 
-        raw_ticker = prompt_value("Ticker (e.g., APPL) (0/q/b to cancel): ")
+        raw_ticker = prompt_value("Ticker (e.g., AAPL) (0/q/b to cancel): ")
         if raw_ticker is None:
             return
 
         ticker = raw_ticker.upper()
         if not ticker:
             print("Ticker is required.")
+            return
+
+        stock = session.conn.execute(
+            "SELECT 1 FROM stocks WHERE ticker = ?;",
+            (ticker,),
+        ).fetchone()
+        if stock is None:
+            print(f"Unknown ticker: {ticker}.")
             return
 
         raw_qty = prompt_value("Quantity (0/q/b to cancel): ")
@@ -316,6 +331,19 @@ def execute_buy_order(session: SessionContext) -> None:
             print("Price cannot be negative.")
             return
 
+        cost = quantity * price
+        cash = float(
+            session.conn.execute(
+                "SELECT cash_balance FROM users WHERE user_id = ?;",
+                (session.user_id,),
+            ).fetchone()["cash_balance"]
+        )
+        if cost > cash:
+            print(
+                f"Insufficient cash: order costs ${cost:.2f} but you have ${cash:.2f}."
+            )
+            return
+
         with session.conn:
             cursor = session.conn.execute(
                 """
@@ -336,6 +364,8 @@ def execute_buy_order(session: SessionContext) -> None:
             )
 
         print(f"Executed BUY order #{order_id}: {quantity} {ticker} @ ${price:.2f}.")
+        print(f"Remaining cash: ${cash - cost:.2f}")
+        print()
     except Error as e:
         print(e)
 
@@ -357,6 +387,7 @@ def execute_sell_order(session: SessionContext) -> None:
 
         if not portfolios:
             print("No portfolios found for your account.")
+            return
 
         print("\nSelect a portfolio for this SELL order:")
 
@@ -375,7 +406,7 @@ def execute_sell_order(session: SessionContext) -> None:
         valid_ids = {int(p["portfolio_id"]) for p in portfolios}
 
         if portfolio_id not in valid_ids:
-            print("Portfolio does not belong to your accoount.")
+            print("Portfolio does not belong to your account.")
             return
 
         raw_ticker = prompt_value("Ticker (e.g., AAPL, 0/q/b to cancel): ")
@@ -385,6 +416,7 @@ def execute_sell_order(session: SessionContext) -> None:
         ticker = raw_ticker.upper()
         if not ticker:
             print("Ticker is required.")
+            return
 
         holding = session.conn.execute(
             """
@@ -395,7 +427,7 @@ def execute_sell_order(session: SessionContext) -> None:
             (portfolio_id, ticker),
         ).fetchone()
 
-        if holding is None or int(holding["shares_owned"] <= 0):
+        if holding is None or float(holding["shares_owned"]) <= 0:
             print(
                 f"You do not hold any shares of {ticker} in portfolio #{portfolio_id}."
             )
@@ -430,11 +462,12 @@ def execute_sell_order(session: SessionContext) -> None:
 
         if price < 0:
             print("Price cannot be negative.")
+            return
 
         with session.conn:
             cursor = session.conn.execute(
                 """
-                INSERT INTO ORDERS (order_type, quantity, price, status, user_id, ticker, portfolio_id)
+                INSERT INTO orders (order_type, quantity, price, status, user_id, ticker, portfolio_id)
                 VALUES ('SELL', ?, ?, 'PENDING', ?, ?, ?);
                 """,
                 (quantity, price, session.user_id, ticker, portfolio_id),
@@ -450,11 +483,12 @@ def execute_sell_order(session: SessionContext) -> None:
                 (order_id,),
             )
         print(f"Executed SELL order #{order_id}: {quantity} {ticker} @ ${price:.2f}.")
+        print()
     except Error as e:
-        print(f"Databse error: {e}")
+        print(f"Database error: {e}")
 
 
-ALLOWED_STAUSES = {"PENDINGS", "EXECUTED", "CANCELLED"}
+ALLOWED_STATUSES = {"PENDING", "EXECUTED", "CANCELLED"}
 
 
 def update_order_status(session: SessionContext) -> None:
@@ -546,6 +580,20 @@ def update_order_status(session: SessionContext) -> None:
                 )
                 return
 
+        if order["order_type"] == "BUY" and new_status == "EXECUTED":
+            cost = float(order["quantity"]) * float(order["price"])
+            cash = float(
+                session.conn.execute(
+                    "SELECT cash_balance FROM users WHERE user_id = ?;",
+                    (session.user_id,),
+                ).fetchone()["cash_balance"]
+            )
+            if cost > cash:
+                print(
+                    f"Cannot execute BUY order #{order_id}: costs ${cost:.2f} but you have ${cash:.2f}."
+                )
+                return
+
         with session.conn:
             cursor = session.conn.execute(
                 """
@@ -563,6 +611,174 @@ def update_order_status(session: SessionContext) -> None:
 
     except Error as e:
         print(e)
+
+
+def remove_watchlist_ticker(session: SessionContext) -> None:
+    if not require_verified(session):
+        return
+
+    try:
+        watchlists = session.conn.execute(
+            """
+            SELECT watchlists.watchlist_id, watchlists.list_name,
+                   COUNT(watchlist_items.ticker) AS num_tickers
+            FROM watchlists
+            LEFT JOIN watchlist_items ON watchlist_items.watchlist_id = watchlists.watchlist_id
+            WHERE watchlists.user_id = ?
+            GROUP BY watchlists.watchlist_id, watchlists.list_name
+            ORDER BY watchlists.watchlist_id;
+            """,
+            (session.user_id,),
+        ).fetchall()
+
+        if not watchlists:
+            print("You don't have any watchlists yet. Use option 7 to create one.")
+            return
+
+        print("\nYour watchlists:")
+        for w in watchlists:
+            print(f"[{w['watchlist_id']}] {w['list_name']} ({w['num_tickers']} tickers)")
+
+        raw_id = prompt_value("Watchlist ID (0/q/b to cancel): ")
+        if raw_id is None:
+            return
+
+        if not raw_id.isdigit():
+            print("Invalid watchlist ID.")
+            return
+
+        watchlist_id = int(raw_id)
+        valid_ids = {int(w["watchlist_id"]) for w in watchlists}
+        if watchlist_id not in valid_ids:
+            print("Watchlist does not belong to your account.")
+            return
+
+        items = session.conn.execute(
+            """
+            SELECT watchlist_items.ticker, stocks.company_name, watchlist_items.date_added
+            FROM watchlist_items
+            JOIN stocks ON stocks.ticker = watchlist_items.ticker
+            WHERE watchlist_items.watchlist_id = ?
+            ORDER BY watchlist_items.ticker;
+            """,
+            (watchlist_id,),
+        ).fetchall()
+
+        if not items:
+            print("That watchlist is empty.")
+            return
+
+        print("\nTickers in this watchlist:")
+        for item in items:
+            print(f"{item['ticker']} | {item['company_name']} | Added: {item['date_added']}")
+
+        raw_ticker = prompt_value("Ticker to remove (0/q/b to cancel): ")
+        if raw_ticker is None:
+            return
+
+        ticker = raw_ticker.upper()
+        if not ticker:
+            print("Ticker is required.")
+            return
+
+        with session.conn:
+            cursor = session.conn.execute(
+                """
+                DELETE FROM watchlist_items
+                WHERE watchlist_id = ?
+                  AND ticker = ?
+                  AND watchlist_id IN (
+                      SELECT watchlist_id FROM watchlists WHERE user_id = ?
+                  );
+                """,
+                (watchlist_id, ticker, session.user_id),
+            )
+
+        if cursor.rowcount == 0:
+            print(f"{ticker} is not in that watchlist.")
+        else:
+            print(f"Removed {ticker} from watchlist #{watchlist_id}.")
+        print()
+
+    except Error as e:
+        print(f"Database error: {e}")
+
+
+def create_watchlist(session: SessionContext) -> None:
+    if not require_verified(session):
+        return
+
+    try:
+        list_name = prompt_value("New watchlist name (0/q/b to cancel): ")
+        if list_name is None:
+            return
+
+        if not list_name or len(list_name) > 100:
+            print("Watchlist name must be 1-100 characters.")
+            return
+
+        duplicate = session.conn.execute(
+            """
+            SELECT 1
+            FROM watchlists
+            WHERE user_id = ? AND LOWER(list_name) = LOWER(?);
+            """,
+            (session.user_id, list_name),
+        ).fetchone()
+
+        if duplicate is not None:
+            print(f"You already have a watchlist named '{list_name}'.")
+            return
+
+        raw_tickers = input(
+            "Tickers to add, comma separated (e.g., AAPL, MSFT), or press Enter to skip: "
+        ).strip()
+
+        tickers = []
+        for t in raw_tickers.split(","):
+            t = t.strip().upper()
+            if t and t not in tickers:
+                tickers.append(t)
+
+        unknown = []
+        for t in tickers:
+            found = session.conn.execute(
+                "SELECT 1 FROM stocks WHERE ticker = ?;",
+                (t,),
+            ).fetchone()
+            if found is None:
+                unknown.append(t)
+
+        if unknown:
+            print(f"Unknown ticker(s): {', '.join(unknown)}. Watchlist was not created.")
+            return
+
+        with session.conn:
+            cursor = session.conn.execute(
+                """
+                INSERT INTO watchlists (list_name, user_id)
+                VALUES (?, ?);
+                """,
+                (list_name, session.user_id),
+            )
+            watchlist_id = cursor.lastrowid
+
+            for t in tickers:
+                session.conn.execute(
+                    """
+                    INSERT INTO watchlist_items (watchlist_id, ticker, date_added)
+                    VALUES (?, ?, DATE('now'));
+                    """,
+                    (watchlist_id, t),
+                )
+
+        print(
+            f"Created watchlist #{watchlist_id} '{list_name}' with {len(tickers)} ticker(s)."
+        )
+        print()
+
+    except Error as e:
+        print(f"Database error: {e}")
 
 
 def print_menu(session: SessionContext) -> None:
@@ -595,6 +811,10 @@ def run_menu(session: SessionContext) -> None:
             execute_sell_order(session)
         elif choice == "5":
             update_order_status(session)
+        elif choice == "6":
+            remove_watchlist_ticker(session)
+        elif choice == "7":
+            create_watchlist(session)
         elif choice == "0":
             print("Exiting StoqX.")
             break

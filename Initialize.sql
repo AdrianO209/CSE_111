@@ -142,21 +142,22 @@ INSERT INTO stocks (ticker, company_name, sector) VALUES
 
 INSERT INTO
     orders
-    (order_id, order_type, quantity, price, status, created_at, user_id, ticker)
+    (order_id, order_type, quantity, price, status, created_at, user_id, ticker, portfolio_id)
 VALUES
-    (1, 'BUY', 10, 225.50, 'EXECUTED', '2026-10-15 09:30:00', 1, 'AAPL'),
-    (2, 'BUY', 5, 420.00, 'EXECUTED', '2026-10-16 10:15:00', 1, 'MSFT'),
-    (3, 'SELL', 3, 780.25, 'EXECUTED', '2026-10-20 14:45:00', 2, 'GOOGL'),
-    (4, 'BUY', 8, 195.75, 'PENDING', '2026-10-28 11:00:00', 3, 'NVDA'),
-    (5, 'BUY', 15, 85.40, 'EXECUTED', '2026-10-18 13:20:00', 2, 'JPM'),
-    (6, 'SELL', 4, 310.00, 'CANCELLED', '2026-10-25 16:00:00', 1, 'TSLA'),
-    (7, 'BUY', 12, 182.00, 'EXECUTED', '2026-10-29 10:05:00', 3, 'AMZN'),
-    (8, 'BUY', 20, 162.50, 'EXECUTED', '2026-11-02 14:10:00', 4, 'WMT'),
-    (9, 'SELL', 5, 198.00, 'PENDING', '2026-11-05 15:30:00', 4, 'WMT'),
-    (10, 'BUY', 6, 560.00, 'EXECUTED', '2026-11-08 09:45:00', 5, 'META'),
-    (11, 'BUY', 25, 112.00, 'EXECUTED', '2026-11-10 11:20:00', 5, 'XOM'),
-    (12, 'BUY', 14, 154.25, 'PENDING', '2026-11-12 13:50:00', 6, 'AMD'),
-    (13, 'BUY', 10, 158.00, 'EXECUTED', '2026-11-14 10:00:00', 6, 'JNJ');
+    (1, 'BUY', 10, 225.50, 'EXECUTED', '2026-10-15 09:30:00', 1, 'AAPL', 1),
+    (2, 'BUY', 5, 420.00, 'EXECUTED', '2026-10-16 10:15:00', 1, 'MSFT', 1),
+    (3, 'SELL', 3, 780.25, 'EXECUTED', '2026-10-20 14:45:00', 2, 'GOOGL', 3),
+    (4, 'BUY', 8, 195.75, 'PENDING', '2026-10-28 11:00:00', 3, 'NVDA', 4),
+    (5, 'BUY', 15, 85.40, 'EXECUTED', '2026-10-18 13:20:00', 2, 'JPM', 3),
+    (6, 'SELL', 4, 310.00, 'CANCELLED', '2026-10-25 16:00:00', 1, 'TSLA', 1),
+    (7, 'BUY', 12, 182.00, 'EXECUTED', '2026-10-29 10:05:00', 3, 'AMZN', 4),
+    (8, 'BUY', 20, 162.50, 'EXECUTED', '2026-11-02 14:10:00', 4, 'WMT', 5),
+    (9, 'SELL', 5, 198.00, 'PENDING', '2026-11-05 15:30:00', 4, 'WMT', 5),
+    (10, 'BUY', 6, 560.00, 'EXECUTED', '2026-11-08 09:45:00', 5, 'META', 6),
+    (11, 'BUY', 25, 112.00, 'EXECUTED', '2026-11-10 11:20:00', 5, 'XOM', 6),
+    (12, 'BUY', 14, 154.25, 'PENDING', '2026-11-12 13:50:00', 6, 'AMD', 7),
+    (13, 'BUY', 10, 158.00, 'EXECUTED', '2026-11-14 10:00:00', 6, 'JNJ', 7),
+    (14, 'BUY', 4, 182.00, 'PENDING', '2026-11-20 10:00:00', 1, 'AMZN', 1);
 
 INSERT INTO watchlists (watchlist_id, list_name, user_id) VALUES
     (1, 'Tech Favorites', 1),
