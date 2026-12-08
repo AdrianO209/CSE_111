@@ -340,6 +340,120 @@ def execute_buy_order(session: SessionContext) -> None:
         print(e)
 
 
+def execute_sell_order(session: SessionContext) -> None:
+    if not require_verified(session):
+        return
+
+    try:
+        portfolios = session.conn.execute(
+            """
+            SELECT portfolio_id, portfolio_name
+            FROM portfolios
+            WHERE user_id = ?
+            ORDER BY portfolio_id;
+            """,
+            (session.user_id,),
+        ).fetchall()
+
+        if not portfolios:
+            print("No portfolios found for your account.")
+
+        print("\nSelect a portfolio for this SELL order:")
+
+        for p in portfolios:
+            print(f"[{p['portfolio_id']}] {p['portfolio_name']}")
+
+        raw_portfolio = prompt_value("Portfolio ID (0/q/b to cancel): ")
+        if raw_portfolio is None:
+            return
+
+        if not raw_portfolio.isdigit():
+            print("Invalid portfolio ID.")
+            return
+
+        portfolio_id = int(raw_portfolio)
+        valid_ids = {int(p["portfolio_id"]) for p in portfolios}
+
+        if portfolio_id not in valid_ids:
+            print("Portfolio does not belong to your accoount.")
+            return
+
+        raw_ticker = prompt_value("Ticker (e.g., AAPL, 0/q/b to cancel): ")
+        if raw_ticker is None:
+            return
+
+        ticker = raw_ticker.upper()
+        if not ticker:
+            print("Ticker is required.")
+
+        holding = session.conn.execute(
+            """
+            SELECT shares_owned
+            FROM holdings
+            WHERE portfolio_id = ? AND ticker = ?;
+            """,
+            (portfolio_id, ticker),
+        ).fetchone()
+
+        if holding is None or int(holding["shares_owned"] <= 0):
+            print(
+                f"You do not hold any shares of {ticker} in portfolio #{portfolio_id}."
+            )
+            return
+
+        available_shares = int(holding["shares_owned"])
+        print(f"Available shares in portfolio #{portfolio_id}: {available_shares}")
+
+        raw_qty = prompt_value("Quantity to sell (0/q/b to cancel): ")
+        if raw_qty is None:
+            return
+
+        if not raw_qty.isdigit() or int(raw_qty) <= 0:
+            print("Quantity must be a positive whole number.")
+            return
+
+        quantity = int(raw_qty)
+
+        if quantity > available_shares:
+            print(f"Insufficient shares: you only have {available_shares} {ticker}.")
+            return
+
+        raw_price = prompt_value("Execution price (0/q/b to cancel): ")
+        if raw_price is None:
+            return
+
+        try:
+            price = float(raw_price)
+        except ValueError:
+            print("Price must be a valid number.")
+            return
+
+        if price < 0:
+            print("Price cannot be negative.")
+
+        with session.conn:
+            cursor = session.conn.execute(
+                """
+                INSERT INTO ORDERS (order_type, quantity, price, status, user_id, ticker, portfolio_id)
+                VALUES ('SELL', ?, ?, 'PENDING', ?, ?, ?);
+                """,
+                (quantity, price, session.user_id, ticker, portfolio_id),
+            )
+
+            order_id = cursor.lastrowid
+            session.conn.execute(
+                """
+                UPDATE orders
+                SET status = 'EXECUTED'
+                WHERE order_id = ?;
+                """,
+                (order_id,),
+            )
+        print(f"Executed SELL order #{order_id}: {quantity} {ticker} @ ${price:.2f}.")
+    except Error as e:
+        print(f"Databse error: {e}")
+
+
 def print_menu(session: SessionContext) -> None:
     print(f"""=== StoqX Portfolio Manager ({session.username} | ID: {session.user_id}) ===
     1. View user holdings & invested capital
@@ -366,6 +480,8 @@ def run_menu(session: SessionContext) -> None:
             view_user_watchlist(session)
         elif choice == "3":
             execute_buy_order(session)
+        elif choice == "4":
+            execute_sell_order(session)
         elif choice == "0":
             print("Exiting StoqX.")
             break
