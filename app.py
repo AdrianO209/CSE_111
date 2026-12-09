@@ -637,7 +637,9 @@ def remove_watchlist_ticker(session: SessionContext) -> None:
 
         print("\nYour watchlists:")
         for w in watchlists:
-            print(f"[{w['watchlist_id']}] {w['list_name']} ({w['num_tickers']} tickers)")
+            print(
+                f"[{w['watchlist_id']}] {w['list_name']} ({w['num_tickers']} tickers)"
+            )
 
         raw_id = prompt_value("Watchlist ID (0/q/b to cancel): ")
         if raw_id is None:
@@ -670,7 +672,9 @@ def remove_watchlist_ticker(session: SessionContext) -> None:
 
         print("\nTickers in this watchlist:")
         for item in items:
-            print(f"{item['ticker']} | {item['company_name']} | Added: {item['date_added']}")
+            print(
+                f"{item['ticker']} | {item['company_name']} | Added: {item['date_added']}"
+            )
 
         raw_ticker = prompt_value("Ticker to remove (0/q/b to cancel): ")
         if raw_ticker is None:
@@ -750,7 +754,9 @@ def create_watchlist(session: SessionContext) -> None:
                 unknown.append(t)
 
         if unknown:
-            print(f"Unknown ticker(s): {', '.join(unknown)}. Watchlist was not created.")
+            print(
+                f"Unknown ticker(s): {', '.join(unknown)}. Watchlist was not created."
+            )
             return
 
         with session.conn:
@@ -843,6 +849,104 @@ def create_portfolio(session: SessionContext) -> None:
         print(f"Database error: {e}")
 
 
+def create_pending_order(session: SessionContext) -> None:
+    if not require_verified(session):
+        return
+
+    try:
+        portfolios = session.conn.execute(
+            """
+            SELECT portfolio_id, portfolio_name
+            FROM portfolios
+            WHERE user_id = ?
+            ORDER BY portfolio_id;
+            """,
+            (session.user_id,),
+        ).fetchall()
+
+        if not portfolios:
+            print("No portfolios found for your account.")
+            return
+
+        print("\nSelect a portfolio for this PENDING order:")
+        for p in portfolios:
+            print(f"  [{p['portfolio_id']}] {p['portfolio_name']}")
+
+        raw_portfolio = prompt_value("Portfolio ID (0/q/b to cancel): ")
+        if raw_portfolio is None:
+            return
+        if not raw_portfolio.isdigit():
+            print("Invalid portfolio ID.")
+            return
+
+        portfolio_id = int(raw_portfolio)
+        valid_ids = {int(p["portfolio_id"]) for p in portfolios}
+        if portfolio_id not in valid_ids:
+            print("Portfolio does not belong to your account.")
+            return
+
+        raw_type = prompt_value("Order type (BUY or SELL, 0/q/b to cancel): ")
+        if raw_type is None:
+            return
+        order_type = raw_type.upper()
+        if order_type not in {"BUY", "SELL"}:
+            print("Order type must be BUY or SELL.")
+            return
+
+        raw_ticker = prompt_value("Ticker (e.g., AAPL, 0/q/b to cancel): ")
+        if raw_ticker is None:
+            return
+        ticker = raw_ticker.upper()
+        if not ticker:
+            print("Ticker is required.")
+            return
+
+        raw_qty = prompt_value("Quantity (0/q/b to cancel): ")
+        if raw_qty is None:
+            return
+        if not raw_qty.isdigit() or int(raw_qty) <= 0:
+            print("Quantity must be a positive whole number.")
+            return
+        quantity = int(raw_qty)
+
+        raw_price = prompt_value("Target/limit price (0/q/b to cancel): ")
+        if raw_price is None:
+            return
+        try:
+            price = float(raw_price)
+        except ValueError:
+            print("Price must be a valid number.")
+            return
+        if price < 0:
+            print("Price cannot be negative.")
+            return
+
+        with session.conn:
+            cursor = session.conn.execute(
+                """
+                INSERT INTO orders (
+                    order_type,
+                    quantity,
+                    price,
+                    status,
+                    user_id,
+                    ticker,
+                    portfolio_id
+                )
+                VALUES (?, ?, ?, 'PENDING', ?, ?, ?);
+                """,
+                (order_type, quantity, price, session.user_id, ticker, portfolio_id),
+            )
+            order_id = cursor.lastrowid
+
+        print(
+            f"Queued PENDING {order_type} order #{order_id}: "
+            f"{quantity} {ticker} @ ${price:.2f} in portfolio #{portfolio_id}."
+        )
+    except Error as e:
+        print(f"Database error: {e}")
+
+
 def print_menu(session: SessionContext) -> None:
     print(f"""=== StoqX Portfolio Manager ({session.username} | ID: {session.user_id}) ===
     1. View user holdings & invested capital
@@ -853,6 +957,7 @@ def print_menu(session: SessionContext) -> None:
     6. Remove a ticker from a watchlist
     7. Create a watchlist
     8. Create a portfolio
+    9. Create a pending order
     0. exit
 
     Press ? to print this menu again
@@ -880,6 +985,8 @@ def run_menu(session: SessionContext) -> None:
             create_watchlist(session)
         elif choice == "8":
             create_portfolio(session)
+        elif choice == "9":
+            create_pending_order(session)
         elif choice == "0":
             print("Exiting StoqX.")
             break
