@@ -1,3 +1,6 @@
+This is the list  of triggers and views we used in the application
+
+
 CREATE VIEW IF NOT EXISTS view_user_holdings AS
 SELECT
   users.user_id,
