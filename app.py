@@ -781,6 +781,68 @@ def create_watchlist(session: SessionContext) -> None:
         print(f"Database error: {e}")
 
 
+def create_portfolio(session: SessionContext) -> None:
+    if not require_verified(session):
+        return
+
+    try:
+        portfolios = session.conn.execute(
+            """
+            SELECT portfolios.portfolio_id, portfolios.portfolio_name,
+                   COUNT(holdings.ticker) AS num_holdings
+            FROM portfolios
+            LEFT JOIN holdings ON holdings.portfolio_id = portfolios.portfolio_id
+            WHERE portfolios.user_id = ?
+            GROUP BY portfolios.portfolio_id, portfolios.portfolio_name
+            ORDER BY portfolios.portfolio_id;
+            """,
+            (session.user_id,),
+        ).fetchall()
+
+        if portfolios:
+            print("\nYour current portfolios:")
+            for p in portfolios:
+                print(
+                    f"[{p['portfolio_id']}] {p['portfolio_name']} ({p['num_holdings']} holdings)"
+                )
+
+        portfolio_name = prompt_value("New portfolio name (0/q/b to cancel): ")
+        if portfolio_name is None:
+            return
+
+        if not portfolio_name or len(portfolio_name) > 100:
+            print("Portfolio name must be 1-100 characters.")
+            return
+
+        duplicate = session.conn.execute(
+            """
+            SELECT 1
+            FROM portfolios
+            WHERE user_id = ? AND LOWER(portfolio_name) = LOWER(?);
+            """,
+            (session.user_id, portfolio_name),
+        ).fetchone()
+
+        if duplicate is not None:
+            print(f"You already have a portfolio named '{portfolio_name}'.")
+            return
+
+        with session.conn:
+            cursor = session.conn.execute(
+                """
+                INSERT INTO portfolios (portfolio_name, user_id)
+                VALUES (?, ?);
+                """,
+                (portfolio_name, session.user_id),
+            )
+
+        print(f"Created portfolio #{cursor.lastrowid} '{portfolio_name}'.")
+        print()
+
+    except Error as e:
+        print(f"Database error: {e}")
+
+
 def print_menu(session: SessionContext) -> None:
     print(f"""=== StoqX Portfolio Manager ({session.username} | ID: {session.user_id}) ===
     1. View user holdings & invested capital
@@ -790,6 +852,7 @@ def print_menu(session: SessionContext) -> None:
     5. Update an order status
     6. Remove a ticker from a watchlist
     7. Create a watchlist
+    8. Create a portfolio
     0. exit
 
     Press ? to print this menu again
@@ -815,6 +878,8 @@ def run_menu(session: SessionContext) -> None:
             remove_watchlist_ticker(session)
         elif choice == "7":
             create_watchlist(session)
+        elif choice == "8":
+            create_portfolio(session)
         elif choice == "0":
             print("Exiting StoqX.")
             break
